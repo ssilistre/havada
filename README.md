@@ -1,101 +1,94 @@
 # Havada
 
-Control your Mac with your hands in the air. Havada ("in the air" in Turkish) is a macOS menu bar app that watches your hand through the camera and turns it into pointer movement, clicks, drags, scrolling, zoom and window grabs.
+Havada turns hand movements in front of your Mac's camera into pointer movements, clicks and scrolling. Hold up your index finger, move your hand to aim, then dip your finger and lift it to click.
 
-Pure Swift, no third-party dependencies: AVFoundation for capture, Apple Vision for hand pose, CGEvent for input, Accessibility for windows.
+[Build and try it](#build-and-try-it) · [Gesture guide](#gesture-guide) · [Known limitations](#known-limitations) · [Türkçe özet](#türkçe-özet)
 
-> **Status: experimental.** It runs and every gesture below is implemented and tested, but it is not comfortable for daily use yet. See [Known limitations](#known-limitations) before you spend time on it. The app's menus are in Turkish.
+> **Experimental.** Tracking can lag and a half-closed hand can grab a window by accident. Start in preview mode. Press **⌃⌥⌘H** (Control + Option + Command + H) to pause or resume.
 
-## Gestures
+## Build and try it
 
-| Gesture | Result |
-|---|---|
-| Extend your index finger and hold briefly | Control engages |
-| Move your hand | Pointer moves |
-| Tap the index finger down and up, like on a trackpad | Click; twice quickly: double click |
-| Touch thumb tip to index tip, hold and move | Drag |
-| Touch thumb tip to middle fingertip and release | Right click; hold and move: scroll (with momentum) |
-| Pinch with both hands and move them apart or together | Zoom |
-| Make a fist | Grab the window under the pointer and move it |
-| Lower your hand or leave the frame | Control disengages |
-| ⌃⌥⌘H | Pause / resume |
-
-Throwing a grabbed window (down: minimize, up: maximize, sideways: close) exists but is **off by default**, because a hand leaving the frame can look like a throw. Enable it from the menu if you want it.
-
-## Requirements
-
-- macOS 15 or later on Apple silicon (developed and tested on macOS 27 with Xcode 27.2 / Swift 6.4)
-- A camera. The built-in one works; a 60 fps camera (for example an iPhone as Continuity Camera) is noticeably smoother.
-
-## Build and run
+You need an Apple silicon Mac running macOS 15 or later, Xcode with Swift 6 and a camera. The project was developed on macOS 27 with Xcode 27.2 and Swift 6.4. The built-in camera works. A 60 fps camera, such as an iPhone using Continuity Camera, can make motion feel smoother.
 
 ```bash
 make app
 open build/Havada.app
 ```
 
-`make app` builds a release binary, assembles `build/Havada.app` and signs it. Signing uses the identity named in `HAVADA_IMZA` (default `Apple Development`) and falls back to ad-hoc signing if none is found. With ad-hoc signing macOS forgets the permissions on every rebuild; a stable identity keeps them.
+Look for the **hand icon in the menu bar**. Havada opens without a main window. Its menus are in Turkish.
 
-On first launch grant:
+1. **Preview your hand.** Grant Camera access and leave Accessibility off for now. The overlay follows your hand while the pointer stays put. Use **Kamera** to change cameras and **El hayaleti** to move the overlay to a corner.
+2. **Enable control.** Open **System Settings → Privacy & Security → Accessibility** and allow Havada. The **Erişilebilirlik izni** menu item opens that pane.
+3. **Try one click.** Face your palm toward the camera about an arm's length away. Extend your index finger for about 0.35 seconds, move the pointer over a blank document, then hold your hand steady and tap the air. Lower your hand out of frame to disengage.
 
-1. **Camera**
-2. **Accessibility** (System Settings → Privacy & Security → Accessibility). Without it Havada stays in preview mode: it shows the hand overlay but does not move the pointer.
+If macOS asks for permissions again after rebuilding, check the signing output. [The build script](scripts/bundle.sh) signs the release bundle with the identity in `HAVADA_IMZA` (default `Apple Development`). It falls back to ad-hoc signing when no matching identity is available. A stable signing identity lets macOS retain permissions across builds.
 
-There is no window. Look for the hand icon in the menu bar: camera selection, pointer mode (relative "air trackpad" or absolute), pointer speed, zoom style, hand overlay, diagnostics and hand-trace recording live there.
+## Gesture guide
 
-## Development
+Open **Jest rehberi** in the menu for a reminder. A quick index-finger tap clicks. Pinching the thumb and index finger starts a drag when you hold or move.
 
-```bash
-make olc    # under 30 s: syntax check + architecture rule counters
-make test   # swift test
-make qa     # full gate: build + tests + app bundle + signature check
-```
+| To do this | Move like this |
+| --- | --- |
+| Move the pointer | Hold your index finger up briefly or show an open palm, then move your hand. |
+| Click or double-click | Dip and lift your index finger once or twice in quick succession. |
+| Drag | Touch thumb to index fingertip, hold, move and release. |
+| Right-click | Touch thumb to middle fingertip and release. |
+| Scroll with momentum | Keep thumb and middle fingertip together while moving your hand. |
+| Zoom | Pinch thumb and index finger on both hands at once, then spread your hands apart or bring them together. |
+| Move a window | Point at it and make a fist, keeping your thumb away from your index finger. Move your fist and open your hand to release. |
+| Stop controlling the pointer | Lower your hand or move it out of view. Use **⌃⌥⌘H** to pause the camera too. |
 
-### Architecture
-
-- `Sources/HavadaCore` is pure logic: One Euro filter, hand features, pointer mapping, tap detector and the gesture state machine. It imports nothing but Foundation and never reads the wall clock; time comes from frame timestamps. Input is a `HandFrame` (21 joints with confidences, normalized 0–1), output is a list of `Action`s. This is what makes the behavior testable without a camera.
-- `Sources/Havada` is the shell: capture, Vision, event injection, window control, HUD overlay, menu bar. No decision logic lives here.
-- All thresholds and gains are in `Sources/HavadaCore/Config.swift`.
-
-Tests are trace tests: a synthetic sequence of hand frames goes in, the expected sequence of actions comes out, at 30 and 60 fps, with and without noise. Every test checks that button-down and button-up events balance, so a lost hand can never leave a drag stuck.
-
-### Tools for tuning on a real hand
-
-Rules written from assumptions did not survive contact with a real hand. These tools exist because of that:
-
-```bash
-# Record from the menu ("El izi kaydı başlat"), then replay the trace through the engine:
-.build/debug/Havada --replay ~/Library/Application\ Support/Havada/kayitlar/<file>.jsonl \
-    --ekran 1512x982 --iz 1 --kip goreli
-
-# Watch the running app:
-/usr/bin/log stream --predicate 'subsystem == "dev.ssilistre.havada" AND category == "tani"'
-```
-
-`--replay` prints frame statistics, time spent in each mode, the event timeline and pointer travel, without opening the camera or posting events. The log stream shows fps, detection time, latency, mode changes and every discrete event.
-
-Recorded traces contain only joint coordinates, no images, but they are still close to biometric data. `*.jsonl` is git-ignored; keep it that way.
+**Window throwing is off by default.** With **Fırlatma** enabled, releasing a grabbed window with a fast sideways movement can close it. Throw down to minimize or up to maximize. A hand leaving the frame can look like a throw.
 
 ## Known limitations
 
-Measured on the author's machine and hands, stated plainly:
+- **Lag and missed joints.** On the author's built-in camera, frames arrived about 75 ms after capture at 30 fps. Filtering adds delay. Pointing straight at the lens hides fingertips. Tracking tolerates a missing wrist, though it still has to estimate hand size.
+- **False gestures.** A quick wrist rotation can register as a tap. The thresholds come from just two recordings of one person. Per-user calibration would help. For now, tune [Config.swift](Sources/HavadaCore/Config.swift).
+- **Pointer feel.** Under **İmleç kipi**, **Göreli** works like a trackpad and can overshoot a screen edge. Adjust **İmleç hızı** to change its speed. **Mutlak** maps hand position to the screen and can jitter during taps.
+- **Two-hand zoom.** Detection is unreliable. The default magnification gesture uses [undocumented CGEvent fields](Sources/Havada/Input/GestureEvents.swift). Try **Zoom → ⌘ + kaydırma** for Command-scroll instead.
 
-- **Latency.** The built-in camera delivers 30 fps and frames arrive about 75 ms after capture. Add filtering and you feel it. This is the main reason it does not feel fluid, and software alone cannot fix it.
-- **One camera sees in 2D.** When the hand points toward the camera, fingers overlap and joints get low confidence. The most reliable pose is palm facing the camera, fingers up, about an arm's length away.
-- **The wrist is often not visible.** Early versions measured everything relative to the wrist and failed when it left the frame. Measurements are now wrist-independent, but hand scale is still an estimate.
-- **Tuned on very little data.** Thresholds come from two recordings of one person. Expect to adjust `Config.swift` for your own hand.
-- **False triggers happen.** Known open cases: a half-closed hand can be read as a fist and grab a window, and a fast wrist rotation can be read as a tap.
-- **Pointer feel is unsettled.** Relative mode is precise but can run past the screen edge; absolute mode stays on screen but is shakier while tapping. Both are in the menu.
-- **Two-hand zoom is unreliable**, and it relies on undocumented CGEvent fields (isolated in `Sources/Havada/Input/GestureEvents.swift`, with ⌘+scroll as the documented fallback).
+## Development
 
-If you want to push it further, a per-user calibration step (the app asks for each gesture a few times and derives the thresholds) is the obvious next move.
+Havada means “in the air” in Turkish. It uses Swift and Apple frameworks with no third-party dependencies. [HavadaCore](Sources/HavadaCore/) turns timestamped `HandFrame` values into `Action` sequences. [The macOS app](Sources/Havada/) captures frames with AVFoundation, tracks hands with Vision, posts CGEvents and moves windows through Accessibility.
+
+```bash
+make olc    # Parse Swift files and check the core's architecture rules
+make test   # Run swift test
+make qa     # Check, build, test, bundle and verify the signature
+```
+
+[Gesture tests](Tests/HavadaCoreTests/GestureEngineTests.swift) feed the engine synthetic hand movements at 30 and 60 fps, with and without noise. They check event order and button releases, including what happens when tracking drops during a drag.
+
+<details>
+<summary>Record and replay a hand trace</summary>
+
+Choose **El izi kaydı başlat**, perform a gesture, then select **Kaydı durdur** and **Kayıt klasörünü aç**. Each JSONL frame contains timing and hand data, including 21 joint positions and confidence scores per hand. The recorder saves no images. Treat traces as sensitive biometric data and keep `*.jsonl` out of Git.
+
+After `make app`, replace `trace.jsonl` below with the path to your recording. This example replays it on a simulated 1512 × 982 screen in relative mode, printing a sample every second.
+
+```bash
+build/Havada.app/Contents/MacOS/Havada --replay "trace.jsonl" \
+  --ekran 1512x982 --iz 1 --kip goreli
+```
+
+[Replay](Sources/Havada/App/ReplayCommand.swift) reports frame statistics, time in each mode, pointer travel and the event timeline without opening the camera or posting events. To compare absolute mode, use `--kip mutlak`.
+
+For a live session, use **Tanılama göster** or watch frame rate, detection time, latency and gesture events in the log.
+
+```bash
+/usr/bin/log stream --predicate 'subsystem == "dev.ssilistre.havada" AND category == "tani"'
+```
+
+</details>
 
 ## Türkçe özet
 
-Havada, kameradan el hareketlerini izleyip Mac'i havadan kontrol ettiren bir menü çubuğu uygulamasıdır: işaret parmağıyla imleç, havada dokunarak tık, pinch ile sürükleme ve kaydırma, iki elle zoom, yumrukla pencere tutma. Saf Swift, dış bağımlılık yok.
+Havada, Mac'in kamerasından elinizi izleyen deneysel bir menü çubuğu uygulamasıdır. Swift ile yazılmıştır ve harici bağımlılığı yoktur. Apple Silicon işlemcili, macOS 15 veya üzeri bir Mac'te Xcode ile `make app` çalıştırın. Ardından `open build/Havada.app` ile uygulamayı açın.
 
-Durumu deneysel: çalışıyor ama günlük kullanımda rahat değil. Başlıca nedenler dahili kameranın 30 fps ve yaklaşık 75 ms gecikmesi, tek kameranın eli iki boyutlu görmesi ve eşiklerin tek kişinin iki kaydına göre ayarlanmış olması. Kurulum: `make app`, sonra `open build/Havada.app`; Kamera ve Erişilebilirlik izni gerekir.
+Önce yalnızca Kamera izni verip elinizi ekranda izleyin. İmleci yönetmek için Erişilebilirlik iznini açın. İşaret parmağınızı uzatıp kısa süre bekleyin, elinizi hareket ettirin ve tıklamak için parmağınızı indirip kaldırın. Sürükleme, kaydırma, iki elle yakınlaştırma ve yumrukla pencere taşıma hareketlerini **Jest rehberi**'nde bulabilirsiniz. **⌃⌥⌘H** ile uygulamayı duraklatıp sürdürebilirsiniz.
+
+Geliştiricinin 30 fps dahili kamerasında kareler yaklaşık 75 ms gecikmeyle geldi. Tek kamera, üst üste binen parmakları ayırt etmekte zorlanabiliyor. Eşikler tek kişinin iki kaydıyla ayarlandığı için bazı hareketler yanlış algılanabiliyor. **Fırlatma** varsayılan olarak kapalıdır. Açarsanız yana doğru hızlı bir hareket pencereyi kapatabilir.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[MIT](LICENSE)
